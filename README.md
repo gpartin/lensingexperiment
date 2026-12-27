@@ -110,3 +110,5 @@ MIT License
 
 - Repository: https://github.com/gpartin/lensingexperiment
 - LFM Paper Series: https://github.com/gpartin/Papers
+
+[Support independent mathematical research](https://emergentphysicslab.com/sponsor)
