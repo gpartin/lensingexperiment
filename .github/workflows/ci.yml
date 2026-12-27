@@ -1,0 +1,57 @@
+name: Lensing experiment CI
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verification:
+    name: Lensing experiment reproduction
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      MPLBACKEND: Agg
+      PYTHONUTF8: '1'
+      PYTHONUNBUFFERED: '1'
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.13'
+          cache: pip
+      - name: Install declared experiment dependencies
+        run: python -m pip install -r requirements.txt
+      - name: Compile experiment sources
+        run: python -m compileall -q lfm_substrate_lensing.py lfm_substrate_frequency_scan.py dev
+      - name: Reproduce the main experiment and validate its numerical output
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+          import runpy
+          import numpy as np
+          from PIL import Image
+          figure = Path('figures/lfm_substrate_lensing.png')
+          # Force this ephemeral run to produce its own output, not use the checked-in figure.
+          figure.unlink(missing_ok=True)
+          result = runpy.run_path('lfm_substrate_lensing.py', run_name='__main__')
+          for name in ('radiation_toward', 'radiation_away'):
+              values = np.asarray(result[name])
+              if values.shape != (result['evolution_steps'],) or not np.isfinite(values).all() or np.any(values < 0):
+                  raise SystemExit(f'Invalid radiation series: {name}')
+          ratio = float(result['ratio'])
+          reduction = float(result['chi_reduction'])
+          # Regression against the approximate numerical results documented in README.
+          # This checks this published calculation, not the physical validity of the model.
+          if not np.isfinite(ratio) or not 12.0 <= ratio <= 18.0:
+              raise SystemExit(f'Radiation-ratio regression: {ratio}')
+          if not np.isfinite(reduction) or not 89.0 <= reduction <= 91.0:
+              raise SystemExit(f'Chi-reduction regression: {reduction}')
+          with Image.open(figure) as image:
+              image.verify()
+          print(f'Reproduced main experiment: ratio={ratio:.3f}, chi reduction={reduction:.3f}%')
+          PY
